@@ -121,7 +121,7 @@ function createMainWindow() {
   guardNavigation(mainWindow)
   mainWindow.loadURL(`${HUB_URL}/todo`)
   mainWindow.once('ready-to-show', () => mainWindow.show())
-  // Hoofdvenster vooraan: daar staat het eiland al; weg ervan: het losse eiland neemt het over.
+  // Bij wisselen van venster de plek van het eiland bijwerken (vanaf 1.8.1 toont alleen het losse eiland meldingen).
   for (const e of ['focus', 'blur', 'show', 'hide']) mainWindow.on(e, () => eilandBijwerken())
   mainWindow.on('close', (event) => {
     // Sluiten = verbergen; de app blijft actief voor de sneltoets. Afsluiten via het icoon.
@@ -144,7 +144,8 @@ const QUICK_SIZE = { width: 640, height: 250, max: 760 }
 // ── Eiland (vanaf 1.8) ──────────────────────────────────────────────────────
 // Doorzichtig venster midden bovenin met alleen het eiland van Claude (vraag, akkoord, kan niet verder, klaar), over
 // andere apps heen. De pagina /todo/eiland kijkt zelf naar nieuwe berichten en geeft de hoogte door die het eiland
-// nodig heeft (0 = niets te tonen). Staat het hoofdvenster vooraan, dan toont dat het eiland zelf en blijft dit dicht.
+// nodig heeft (0 = niets te tonen). Vanaf 1.8.1 altijd hier, ook als het hoofdvenster vooraan staat (Bart: "enkel de
+// melding bovenin"), en als NSPanel boven apps op volledig scherm.
 const EILAND = { width: 520, max: 760, marge: 0 }
 
 function createEilandWindow() {
@@ -164,13 +165,12 @@ function createEilandWindow() {
     skipTaskbar: true,
     acceptFirstMouse: true,
     show: false,
+    // Mac: een paneel kan boven een app op volledig scherm staan zonder die app te verlaten (1.8.1).
+    ...(IS_MAC ? { type: 'panel' } : {}),
     // Ook verborgen blijven kijken (anders remt Chromium de controle tot eens per minuut).
     webPreferences: { ...webPreferences(), backgroundThrottling: false },
   })
-  if (IS_MAC) {
-    eilandWindow.setAlwaysOnTop(true, 'status')
-    eilandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  }
+  eilandBovenop()
   guardNavigation(eilandWindow)
   eilandWindow.loadURL(`${HUB_URL}/todo/eiland`)
   eilandWindow.on('close', (event) => {
@@ -181,10 +181,16 @@ function createEilandWindow() {
   })
 }
 
+// Boven alles, op elk bureaublad en boven apps op volledig scherm. Bij elk tonen opnieuw: macOS vergeet het soms.
+function eilandBovenop() {
+  if (!IS_MAC || !eilandWindow || eilandWindow.isDestroyed()) return
+  eilandWindow.setAlwaysOnTop(true, 'screen-saver')
+  eilandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+}
+
 function eilandBijwerken() {
   if (!eilandWindow || eilandWindow.isDestroyed()) return
-  const hoofdVoor = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()
-  if (!eilandHoogte || hoofdVoor) {
+  if (!eilandHoogte) {
     if (eilandWindow.isVisible()) eilandWindow.hide()
     return
   }
@@ -196,6 +202,7 @@ function eilandBijwerken() {
   // Midden bovenin op het scherm waar de muis staat, net onder de menubalk.
   const { x, y, width } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   eilandWindow.setBounds({ x: Math.round(x + (width - EILAND.width) / 2), y: y + EILAND.marge, width: EILAND.width, height: eilandHoogte })
+  eilandBovenop()
   eilandWindow.showInactive()  // je huidige app houdt de focus; klik je op het eiland, dan krijgt het de focus
 }
 

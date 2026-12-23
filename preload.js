@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('evaDesktop', {
   // Vanaf 1.2 (Mac): venster zonder titelbalk; de hub zet dan zelf een sleepstrook bovenin.
   // Vanaf 1.4: snel-toevoegen-venster groeit mee met open keuzelijsten.
   // Vanaf 1.8: showMain (venster naar voren bij een klik op een melding).
-  capabilities: ['settings', 'quick-resize', 'show-main', 'eiland-venster', ...(info.frameless ? ['frameless'] : [])],
+  capabilities: ['settings', 'quick-resize', 'show-main', 'eiland-venster', 'eiland-altijd', ...(info.frameless ? ['frameless'] : [])],
   getSettings: () => ipcRenderer.sendSync('eva:get-settings'),
   setSettings: (changes) => ipcRenderer.invoke('eva:set-settings', changes),
   resizeQuickAdd: (height) => ipcRenderer.send('eva:quick-size', Number(height)),
