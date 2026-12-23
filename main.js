@@ -27,6 +27,8 @@ const DEFAULTS = {
 
 let mainWindow = null
 let quickWindow = null
+let eilandWindow = null
+let eilandHoogte = 0
 let tray = null
 let quitting = false
 
@@ -119,6 +121,8 @@ function createMainWindow() {
   guardNavigation(mainWindow)
   mainWindow.loadURL(`${HUB_URL}/todo`)
   mainWindow.once('ready-to-show', () => mainWindow.show())
+  // Hoofdvenster vooraan: daar staat het eiland al; weg ervan: het losse eiland neemt het over.
+  for (const e of ['focus', 'blur', 'show', 'hide']) mainWindow.on(e, () => eilandBijwerken())
   mainWindow.on('close', (event) => {
     // Sluiten = verbergen; de app blijft actief voor de sneltoets. Afsluiten via het icoon.
     if (!quitting) {
@@ -136,6 +140,64 @@ function showMainWindow() {
 }
 
 const QUICK_SIZE = { width: 640, height: 250, max: 760 }
+
+// ── Eiland (vanaf 1.8) ──────────────────────────────────────────────────────
+// Doorzichtig venster midden bovenin met alleen het eiland van Claude (vraag, akkoord, kan niet verder, klaar), over
+// andere apps heen. De pagina /todo/eiland kijkt zelf naar nieuwe berichten en geeft de hoogte door die het eiland
+// nodig heeft (0 = niets te tonen). Staat het hoofdvenster vooraan, dan toont dat het eiland zelf en blijft dit dicht.
+const EILAND = { width: 520, max: 760, marge: 0 }
+
+function createEilandWindow() {
+  eilandWindow = new BrowserWindow({
+    width: EILAND.width,
+    height: 120,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    acceptFirstMouse: true,
+    show: false,
+    // Ook verborgen blijven kijken (anders remt Chromium de controle tot eens per minuut).
+    webPreferences: { ...webPreferences(), backgroundThrottling: false },
+  })
+  if (IS_MAC) {
+    eilandWindow.setAlwaysOnTop(true, 'status')
+    eilandWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
+  guardNavigation(eilandWindow)
+  eilandWindow.loadURL(`${HUB_URL}/todo/eiland`)
+  eilandWindow.on('close', (event) => {
+    if (!quitting) {
+      event.preventDefault()
+      eilandWindow.hide()
+    }
+  })
+}
+
+function eilandBijwerken() {
+  if (!eilandWindow || eilandWindow.isDestroyed()) return
+  const hoofdVoor = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()
+  if (!eilandHoogte || hoofdVoor) {
+    if (eilandWindow.isVisible()) eilandWindow.hide()
+    return
+  }
+  if (eilandWindow.isVisible()) {
+    const b = eilandWindow.getBounds()
+    eilandWindow.setBounds({ ...b, height: eilandHoogte })
+    return
+  }
+  // Midden bovenin op het scherm waar de muis staat, net onder de menubalk.
+  const { x, y, width } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  eilandWindow.setBounds({ x: Math.round(x + (width - EILAND.width) / 2), y: y + EILAND.marge, width: EILAND.width, height: eilandHoogte })
+  eilandWindow.showInactive()  // je huidige app houdt de focus; klik je op het eiland, dan krijgt het de focus
+}
 
 function createQuickWindow() {
   quickWindow = new BrowserWindow({
@@ -422,6 +484,22 @@ ipcMain.on('eva:quick-size', (_event, height) => {
 })
 
 // Vanaf 1.8: klik op een melding van Claude (eiland) haalt het hoofdvenster naar voren, ook als het verborgen was.
+// Eiland: hoogte die de pagina nodig heeft (0 = verbergen), focus om te typen, en een taak openen in het hoofdvenster.
+ipcMain.on('eva:eiland', (event, hoogte) => {
+  if (!eilandWindow || eilandWindow.isDestroyed() || event.sender !== eilandWindow.webContents) return
+  const h = Number(hoogte)
+  eilandHoogte = Number.isFinite(h) && h > 0 ? Math.round(Math.min(EILAND.max, h)) : 0
+  eilandBijwerken()
+})
+ipcMain.on('eva:eiland-focus', (event) => {
+  if (eilandWindow && !eilandWindow.isDestroyed() && event.sender === eilandWindow.webContents) eilandWindow.focus()
+})
+ipcMain.on('eva:open-in-main', (_event, pad) => {
+  if (typeof pad !== 'string' || !pad.startsWith('/') || pad.startsWith('//')) return
+  showMainWindow()
+  mainWindow.webContents.send('eva:navigate', pad)
+})
+
 ipcMain.on('eva:show-main', (event) => {
   if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) showMainWindow()
 })
@@ -451,6 +529,7 @@ if (!app.requestSingleInstanceLock()) {
 
     createMainWindow()
     createQuickWindow()
+    createEilandWindow()
 
     const settings = readSettings()
     if (IS_MAC && !settings.showDock && settings.showTray) app.dock.hide()
