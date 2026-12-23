@@ -421,6 +421,11 @@ ipcMain.on('eva:quick-size', (_event, height) => {
   quickWindow.setBounds({ x: b.x, y, width: b.width, height: h })
 })
 
+// Vanaf 1.8: klik op een melding van Claude (eiland) haalt het hoofdvenster naar voren, ook als het verborgen was.
+ipcMain.on('eva:show-main', (event) => {
+  if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) showMainWindow()
+})
+
 ipcMain.on('eva:open-browser', (_event, url) => {
   if (typeof url === 'string' && /^https?:\/\//.test(url)) shell.openExternal(url)
 })
